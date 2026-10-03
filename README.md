@@ -18,64 +18,103 @@ The hostname **is** the machine label. That is deliberate: after installation
 `hostname` tells you which machine you are sitting at, so nothing has to be
 tracked by hand.
 
+## Prerequisites
+
+Every machine's `hardware/pcNN.nix` must be committed **before** that machine
+can be built. The flake only knows about machines whose hardware file it can
+see, and it reads the git tree — so an uncommitted hardware file makes the
+machine silently absent rather than failing loudly.
+
 ## Adding a machine
 
-On the machine being installed, install NixOS from the GUI ISO. Do **not**
-tick "encrypt" — these machines hold nothing sensitive, and leaving encryption
-out means the disk UUIDs are the only per-machine difference.
+Install NixOS from the GUI ISO on the target machine. Do **not** tick
+"encrypt": these machines hold nothing sensitive, and leaving encryption out
+means the disk UUIDs are the only per-machine difference.
 
-Then:
+The installer writes `/etc/nixos/hardware-configuration.nix`. That file becomes
+the machine's hardware config.
+
+### Method A: no git on the machine (recommended)
+
+Nothing needs to be installed or authenticated on the school machine, which
+avoids putting an SSH key on loaner hardware.
 
 ```bash
-# 1. Capture the installer-generated hardware description.
-sudo cp /etc/nixos/hardware-configuration.nix hardware/pc07.nix
+# 1. On the new machine, after installing, display its hardware config:
+cat /etc/nixos/hardware-configuration.nix
+```
 
-# 2. Commit and push from any machine.
+Copy that text somewhere (a USB stick, or read it off the screen), then on
+your own machine:
+
+```bash
+# 2. Save it as hardware/pc07.nix and push.
 git add hardware/pc07.nix
 git commit -m "add pc07"
 git push
-
-# 3. On pc07 itself, build and switch.
-sudo nixos-rebuild switch --flake /etc/nixos#pc07
 ```
 
-Step 1 must happen *before* step 3, and the hardware file has to be pushed
-before the machine can build it. If you are installing the first machine and
-have not yet pushed this repo, push it from your laptop first.
+Back at the school machine:
 
-There is no login password configured. After the first boot on each machine:
+```bash
+# 3. Build and switch. No clone, no credentials: the repo is public.
+sudo nixos-rebuild switch --flake github:legymhueck/nixos-school#pc07
+```
+
+After this, `nrs` works on that machine for all later rebuilds.
+
+### Method B: clone on the machine
+
+Use this when you want the machine to hold its own checkout, or when you cannot
+easly move the hardware file off it. It needs an SSH key on the machine.
+
+```bash
+sudo nixos-rebuild switch --flake /etc/nixos#pc07   # after cloning + committing
+```
+
+Note that with this method `nrs` still builds from GitHub, not from the local
+clone. Use `nrs-local` to build from the clone instead — useful for testing a
+change before pushing it.
+
+### Passwords
+
+No login password is configured. After the first boot on each machine:
 
 ```bash
 passwd m
 ```
 
-Or set a fleet-wide `hashedPassword` in `modules/common.nix` — a hash is safe
-to commit, unlike a plaintext password.
+Or set a fleet-wide `hashedPassword` in `modules/common.nix`. A hash is safe to
+commit, unlike a plaintext password — but it does mean a credential-derived
+value sits in a public repository.
 
-## Rolling out an application change
+## Day-to-day
 
-Edit `modules/common.nix`, then on each machine:
+| Alias | Does |
+|---|---|
+| `nrs` | Rebuild this machine from the published flake |
+| `nrs-dry` | Same, without switching |
+| `nrs-local` | Rebuild from the local clone (needs one) |
+| `nrs-update` | Move the pinned nixpkgs inputs forward (needs a clone) |
 
-```bash
-git pull
-nrs            # alias: sudo nixos-rebuild switch --flake /etc/nixos#$(hostname)
-```
+Because `nrs` builds from GitHub, rolling out a change is: push, then run `nrs`
+on each machine. There is no `git pull` step on the target.
 
-The build itself is quick because binaries come from `cache.nixos.org`; only
-the configuration is re-evaluated. To move the pinned inputs forward:
+To update the applications, edit `modules/common.nix`, push, and run `nrs`
+wherever you want the change to land. To move the pinned inputs forward, run
+`nrs-update` in a clone, commit the resulting `flake.lock`, and push.
 
-```bash
-nrs-update     # alias: sudo nix flake update /etc/nixos
-git commit -am "update inputs" && git push
-nrs            # on each machine, after git pull
-```
+Builds are quick: binaries come from `cache.nixos.org`, so only the
+configuration is re-evaluated.
 
 ## Gotchas
 
-- **`--flake` reads the git tree.** An uncommitted file is invisible, so a
-  hardware file that is not committed makes its machine vanish from the flake
-  rather than fail loudly. `git status` before rebuilding.
-- **Do not encrypt.** An encrypted root changes the device path in
-  `hardware-configuration.nix`, and the LUKS UUID is per-machine anyway.
+- **`--flake` reads the git tree.** An uncommitted file is invisible to the
+  flake. `git status` before rebuilding.
+- **A machine missing from `hardware/` fails with an attribute error**, not a
+  helpful message. If `nrs` says `pcNN` does not exist, that file is not
+  committed.
+- **Do not encrypt.** An encrypted root changes the device path, and the LUKS
+  UUID differs per machine anyway.
 - **`modules/common.nix` must stay machine-independent.** Hardware belongs in
   `hardware/pcNN.nix`; the hostname comes from the flake.
