@@ -100,9 +100,11 @@ in
     };
   };
 
-  environment.systemPackages = with pkgs; [
-    git # required by the nix flake CLI itself to read sources and update locks
-  ] ++ with unstable; [
+  environment.systemPackages =
+    (with pkgs; [
+      git # required by the nix flake CLI itself to read sources and update locks
+    ])
+    ++ (with unstable; [
     opencode
     python3
     openjdk
@@ -148,7 +150,7 @@ in
         vscode-extensions.myriad-dreamin.tinymist
       ];
     })
-  ];
+  ]);
 
   # Konsole profile with JetBrains Mono NL 14 as default.
   system.activationScripts.konsoleProfile = ''
