@@ -1,0 +1,12 @@
+# Flake build results
+result
+result-*
+
+# Editor / OS noise
+*.swp
+*~
+
+# NOTE: hardware/pcNN.nix IS tracked on purpose.
+# flake.nix derives the machine list from hardware/, and --flake reads the
+# git tree, so an untracked hardware file makes its machine disappear.
+# hardware/TEMPLATE.nix is also tracked, but flake.nix ignores it by name.
